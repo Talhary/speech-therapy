@@ -112,6 +112,12 @@ def analyse(rec_id: int, progress=lambda stage: None) -> dict:
         starts = detector.window_starts(regions, len(wav) / 16000)
         windows = np.stack([audio.window(masked, s) for s in starts]) if starts else np.zeros((0, 48000))
         _, probs = detector.infer(windows)
+        # A window that is mostly silence (one short word, padding at the edges) looks like a block to a model
+        # trained on continuous podcast speech. Blocks are only judged where the window has >= 1.2 s of speech.
+        for i, s0 in enumerate(starts):
+            cover = sum(max(0.0, min(e, s0 + WINDOW_S) - max(s, s0)) for s, e in regions) / WINDOW_S
+            if cover < 0.4:
+                probs[i, LABELS.index("block")] = 0.0
         events = detector.windows_to_events(starts, probs)
         det_version = detector.version()
         det_note = "ok"

@@ -31,7 +31,9 @@ def transcribe(wav: np.ndarray, language: str | None) -> dict:
     """language: 'en' | 'ur' | None (auto). Returns text, detected language and word timings."""
     lang = language if language in ("en", "ur") else None
     segments, info = _get().transcribe(
-        wav, language=lang, word_timestamps=True, vad_filter=True, beam_size=5,
+        wav, language=lang, word_timestamps=True,
+        # Whisper's own VAD drops a single short word; our audio is already VAD-cut and speaker-masked.
+        vad_filter=len(wav) > 10 * 16000, beam_size=5,
         condition_on_previous_text=False, initial_prompt=VERBATIM_PROMPT.get(lang or "en"),
     )
     words, texts = [], []

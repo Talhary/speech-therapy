@@ -34,8 +34,9 @@ async function guard(btn, fn, label) { busy(btn, true, label); try { return awai
 
 // ------------------------------------------------------------------ recorder
 class Recorder {
-  constructor(el, { onDone, maxSeconds = 600, label = "Record", autoStart = false } = {}) {
+  constructor(el, { onDone, maxSeconds = 600, label = "Record", autoStart = false, autoStopSilence = 0 } = {}) {
     this.el = el; this.onDone = onDone; this.max = maxSeconds;
+    this.autoStop = autoStopSilence; // seconds of silence after speech that end the take (0 = off)
     el.innerHTML = `<div class="recorder"><button class="mic" type="button">${label}</button>
       <div class="meter"><div></div></div><span class="timer">0:00</span><span class="small muted rec-note"></span></div>`;
     this.btn = $(".mic", el); this.bar = $(".meter > div", el); this.timer = $(".timer", el); this.note = $(".rec-note", el);
@@ -52,15 +53,27 @@ class Recorder {
     this.chunks = []; this.mr.ondataavailable = (e) => e.data.size && this.chunks.push(e.data);
     this.mr.start(250); this.t0 = Date.now();
     this.btn.classList.add("rec"); this.btn.textContent = "Stop";
-    this.note.innerHTML = `<b style="color:var(--danger)">● Recording</b>: speak now, then press Stop when you're done.`;
+    this.note.innerHTML = this.autoStop
+      ? `<b style="color:var(--danger)">● Recording</b>: speak now. It stops by itself when you pause, or press Stop.`
+      : `<b style="color:var(--danger)">● Recording</b>: speak now, then press Stop when you're done.`;
     const ctx = (this.ctx = new AudioContext()); const an = ctx.createAnalyser(); an.fftSize = 1024;
     ctx.createMediaStreamSource(this.stream).connect(an); const buf = new Uint8Array(an.fftSize);
+    // Silence detection: learn the room's noise level in the first 0.4 s, then count speech above it.
+    let noise = 0, noiseN = 0, voiced = 0, lastVoice = 0, lastT = Date.now();
     const tick = () => {
       if (!this.mr) return;
-      an.getByteTimeDomainData(buf); let peak = 0; for (const v of buf) peak = Math.max(peak, Math.abs(v - 128));
+      an.getByteTimeDomainData(buf); let peak = 0, sq = 0;
+      for (const v of buf) { const d = Math.abs(v - 128); peak = Math.max(peak, d); sq += d * d; }
+      const rms = Math.sqrt(sq / buf.length) / 128, now = Date.now(), dt = (now - lastT) / 1000; lastT = now;
       this.bar.style.width = Math.min(100, (peak / 128) * 160) + "%";
-      const s = (Date.now() - this.t0) / 1000; this.timer.textContent = fmtS(s);
+      const s = (now - this.t0) / 1000; this.timer.textContent = fmtS(s);
       if (s >= this.max) return this.stop();
+      if (this.autoStop) {
+        if (s < 0.4) { noise += rms; noiseN++; }
+        else if (rms > Math.max(0.02, (noise / Math.max(1, noiseN)) * 3)) { voiced += dt; lastVoice = now; }
+        // Needs 0.3 s of speech first, so a slow start or a block before the first word doesn't end the take.
+        if (voiced >= 0.3 && (now - lastVoice) / 1000 >= this.autoStop) return this.stop();
+      }
       this.raf = requestAnimationFrame(tick);
     };
     tick();
@@ -259,7 +272,7 @@ function runTherapy(sid, plan) {
     $("#titem").innerHTML = `<div class="card"><div class="spread"><h3>${txt(ex.title)}</h3><span class="muted small">${pos + 1} / ${flat.length}</span></div>
       ${ii === 0 ? `<p class="muted">${txt(ex.instruction)}</p>` : ""}<div class="passage">${txt(it)}</div><div id="trec" style="margin-top:12px"></div><div id="tfb"></div></div>`;
     new Recorder($("#trec"), {
-      maxSeconds: 90, autoStart: true, onDone: async (blob) => {
+      maxSeconds: 90, autoStart: true, autoStopSilence: 2.5, onDone: async (blob) => {
         $("#tfb").innerHTML = `<p class="muted">Listening back…</p>`;
         try {
           const r = await api(`/api/therapy/${sid}/item`, { method: "POST", body: blobForm(blob, { item_text: it, exercise: ei, item: ii }) });
