@@ -1,0 +1,18 @@
+# Install torch first from the CPU index:
+#   pip install torch torchaudio --index-url https://download.pytorch.org/whl/cpu
+anthropic>=2.8
+fastapi>=0.160
+uvicorn[standard]
+python-multipart
+python-dotenv
+pydantic>=2
+numpy
+scipy
+soundfile
+librosa
+praat-parselmouth
+scikit-learn
+transformers>=5.0
+speechbrain>=1.1
+faster-whisper>=1.2
+silero-vad>=6

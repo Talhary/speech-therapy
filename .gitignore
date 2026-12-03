@@ -1,0 +1,10 @@
+# secrets
+.env
+# personal data: recordings, clips, database, voiceprint, trained models
+data/
+# model/download caches, virtualenv
+.cache/
+**/.venv/
+__pycache__/
+*.pyc
+*.log
